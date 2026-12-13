@@ -1,11 +1,13 @@
 import os
 from typing import Any
 
+import click
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
 from app.blueprints import api_bp, main_bp
 from app.config import CONFIG_MAP
+from app.extensions import db
 
 
 def create_app(
@@ -27,9 +29,13 @@ def create_app(
 
     os.makedirs(app.instance_path, exist_ok=True)
 
+    db.init_app(app)
+    from app import models  # noqa: F401 - register models with SQLAlchemy metadata
+
     app.register_blueprint(main_bp)
     app.register_blueprint(api_bp)
     _register_api_error_handlers(app)
+    _register_cli_commands(app)
     return app
 
 
@@ -49,3 +55,13 @@ def _register_api_error_handlers(app: Flask) -> None:
 
     for code in (404, 405, 500):
         app.register_error_handler(code, handle_http_error)
+
+
+def _register_cli_commands(app: Flask) -> None:
+    """Register application CLI management commands."""
+
+    @app.cli.command("init-db")
+    def init_db_command() -> None:
+        """Create all database tables."""
+        db.create_all()
+        click.echo("Initialized the database.")
