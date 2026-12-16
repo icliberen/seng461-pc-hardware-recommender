@@ -27,6 +27,7 @@ class BaseConfig:
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
     GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     USE_MOCK_AI = False
+    CHAT_RATE_LIMIT_PER_MINUTE = int(os.getenv("CHAT_RATE_LIMIT_PER_MINUTE", "30"))
     MAIL_SERVER = os.getenv("MAIL_SERVER", "")
     MAIL_PORT = int(os.getenv("MAIL_PORT", "587"))
     MAIL_USE_TLS = _env_bool("MAIL_USE_TLS", default=True)
@@ -55,6 +56,7 @@ class TestingConfig(BaseConfig):
     WTF_CSRF_ENABLED = False
     GEMINI_API_KEY = ""
     USE_MOCK_AI = True
+    CHAT_RATE_LIMIT_PER_MINUTE = 0
     MAIL_SUPPRESS_SEND = True
 
 
