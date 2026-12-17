@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+
+{% block title %}AI PC Hardware Advisor — Chat Workspace{% endblock %}
+
+{% block header_actions %}
+<button
+  type="button"
+  class="btn btn-outline-primary btn-sm pressable d-inline-flex d-lg-none align-items-center gap-1"
+  data-bs-toggle="offcanvas"
+  data-bs-target="#buildDrawer"
+  aria-controls="buildDrawer"
+>
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+    <path d="M2 17l10 5 10-5"></path>
+    <path d="M2 12l10 5 10-5"></path>
+  </svg>
+  <span>Live Build</span>
+</button>
+{% endblock %}
+
+{% block content %}
+<main id="main-content" class="workspace-shell" data-page="chat">
+  <section class="chat-pane" aria-label="AI Hardware Advisor chat">
+    <div class="chat-toolbar">
+      <div class="session-picker-wrap">
+        <label for="session-select" class="visually-hidden">Active chat session</label>
+        <select id="session-select" class="form-select form-select-sm session-select" aria-label="Active chat session">
+          {% for item in sessions %}
+            <option value="{{ item.id }}" {% if item.id == active_session.id %}selected{% endif %}>
+              {{ item.title }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="toolbar-actions">
+        <button type="button" id="new-chat-btn" class="btn btn-outline-secondary btn-sm pressable d-inline-flex align-items-center gap-1">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14"></path>
+          </svg>
+          <span>New Chat</span>
+        </button>
+        <button type="button" id="delete-chat-btn" class="btn btn-outline-danger btn-sm pressable" aria-label="Delete current chat">
+          Delete
+        </button>
+      </div>
+    </div>
+
+    <div id="chat-messages" class="chat-stream">
+      {% if not active_session.messages %}
+      <div id="chat-empty-state" class="chat-empty-state">
+        <h1 class="chat-empty-title">Ask for live PC builds, part prices, or bottleneck checks.</h1>
+        <p class="chat-empty-subtitle">
+          Every recommendation updates your itemized build panel with server-verified pricing and PSU compatibility checks.
+        </p>
+        <div class="starter-chips" role="group" aria-label="Starter hardware prompts">
+          <button type="button" class="starter-chip pressable" data-prompt="Build a $1200 1440p gaming PC">
+            Build a $1200 1440p gaming PC
+          </button>
+          <button type="button" class="starter-chip pressable" data-prompt="Compare RTX 4070 Super vs RX 7800 XT">
+            Compare RTX 4070 Super vs RX 7800 XT
+          </button>
+          <button type="button" class="starter-chip pressable" data-prompt="Best value AM5 motherboard right now">
+            Best value AM5 motherboard right now
+          </button>
+          <button type="button" class="starter-chip pressable" data-prompt="Quiet $1600 video editing workstation PC">
+            Quiet $1600 video editing PC
+          </button>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+
+    <div id="typing-indicator" class="typing-indicator d-none" aria-hidden="true">
+      <span class="pulse-dot"></span>
+      <span>Searching live hardware prices &amp; verifying compatibility…</span>
+    </div>
+
+    <form id="chat-form" class="chat-composer" novalidate>
+      <label for="chat-input" class="visually-hidden">Ask the PC hardware advisor</label>
+      <textarea
+        id="chat-input"
+        class="form-control chat-textarea"
+        rows="1"
+        maxlength="4000"
+        placeholder="Ask for a PC build, compare GPUs, or check compatibility…"
+        required
+      ></textarea>
+      <button type="submit" id="chat-send-btn" class="btn btn-primary send-btn pressable">
+        Send
+      </button>
+    </form>
+  </section>
+
+  <aside
+    class="offcanvas-lg offcanvas-end build-pane"
+    tabindex="-1"
+    id="buildDrawer"
+    aria-labelledby="buildDrawerLabel"
+  >
+    <div class="offcanvas-header d-lg-none border-bottom">
+      <h2 class="offcanvas-title h6 mb-0" id="buildDrawerLabel">Recommended Build</h2>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#buildDrawer" aria-label="Close build panel"></button>
+    </div>
+
+    <div class="build-panel-scroll">
+      <div class="build-panel-header">
+        <div>
+          <h2 class="build-title" id="build-name">No build drafted yet</h2>
+          <p class="build-subtitle" id="build-use-case">Ask the advisor for a full PC build to populate parts and pricing.</p>
+        </div>
+        <div class="build-metrics">
+          <span id="build-compat-badge" class="status-badge status-unknown">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <path d="M12 16v-4M12 8h.01"></path>
+            </svg>
+            <span id="build-compat-text">Awaiting Build</span>
+          </span>
+          <span id="build-wattage-badge" class="metric-pill tabular-nums">0W est.</span>
+        </div>
+      </div>
+
+      <div id="build-empty-state" class="build-empty-state">
+        <p class="mb-2 fw-medium">Live Recommended Build Panel</p>
+        <p class="small text-secondary mb-0">
+          When the AI proposes or modifies a rig, itemized parts, server-verified total cost, and PSU headroom appear here automatically.
+        </p>
+      </div>
+
+      <div id="build-populated-state" class="d-none">
+        <ul id="build-parts-list" class="parts-list"></ul>
+
+        <div class="build-total-row">
+          <span class="build-total-label">Verified Total</span>
+          <span id="build-total-price" class="build-total-value tabular-nums">$0.00</span>
+        </div>
+
+        <p id="build-compat-notes" class="build-compat-notes"></p>
+
+        <div class="quick-followups" role="group" aria-label="Quick build refinements">
+          <button type="button" class="btn btn-outline-secondary btn-sm pressable quick-prompt-btn" data-prompt="Lower the budget by 15% while keeping strong gaming performance">
+            Lower budget by 15%
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm pressable quick-prompt-btn" data-prompt="Check for CPU/GPU bottlenecks and PSU headroom in this build">
+            Check bottlenecks
+          </button>
+        </div>
+
+        <div class="build-primary-actions">
+          <button
+            type="button"
+            id="open-save-modal-btn"
+            class="btn btn-primary pressable flex-fill"
+            data-bs-toggle="modal"
+            data-bs-target="#saveBuildModal"
+          >
+            Save Build
+          </button>
+          <button
+            type="button"
+            id="open-email-modal-btn"
+            class="btn btn-outline-secondary pressable"
+            data-bs-toggle="modal"
+            data-bs-target="#emailBuildModal"
+          >
+            Email Summary
+          </button>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<div class="modal fade" id="saveBuildModal" tabindex="-1" aria-labelledby="saveBuildModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content surface-modal">
+      <form id="save-build-form" method="post" action="{{ url_for('main.save_build_from_form') }}">
+        {{ save_build_form.hidden_tag() }}
+        <div class="modal-header">
+          <h2 class="modal-title h5 mb-0" id="saveBuildModalLabel">Save Recommended Build</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            {{ save_build_form.name.label(class="form-label fw-medium") }}
+            {{ save_build_form.name(class="form-control", id="save-build-name-input", placeholder="e.g. 1440p Ryzen Gaming Rig") }}
+          </div>
+          <div id="save-build-error" class="text-danger small d-none" role="alert"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary pressable" data-bs-dismiss="modal">Cancel</button>
+          {{ save_build_form.submit(class="btn btn-primary pressable", id="save-build-submit-btn") }}
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="emailBuildModal" tabindex="-1" aria-labelledby="emailBuildModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content surface-modal">
+      <form id="email-build-form" method="post" action="{{ url_for('main.email_build_summary') }}">
+        {{ email_build_form.hidden_tag() }}
+        <div class="modal-header">
+          <h2 class="modal-title h5 mb-0" id="emailBuildModalLabel">Email Build Summary</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-2">
+            {{ email_build_form.recipient.label(class="form-label fw-medium") }}
+            {{ email_build_form.recipient(class="form-control", id="email-recipient-input", placeholder="teammate@university.edu", type="email") }}
+            <div class="form-text">Sends via SMTP when configured, or displays a safe console preview locally.</div>
+          </div>
+          <div id="email-build-error" class="text-danger small d-none" role="alert"></div>
+          <pre id="email-preview-box" class="email-preview-box d-none"></pre>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary pressable" data-bs-dismiss="modal">Close</button>
+          {{ email_build_form.submit(class="btn btn-primary pressable", id="email-build-submit-btn") }}
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script id="initial-state" type="application/json">
+  {{ {"active_session": active_session, "sessions": sessions, "preferences": preferences} | tojson }}
+</script>
+{% endblock %}
