@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}PC Hardware Advisor{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+  </head>
+  <body class="app-body">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="app-header">
+      <div class="app-header-inner">
+        <a class="brand-link" href="{{ url_for('main.index') }}">
+          <svg class="brand-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+            <rect x="9" y="9" width="6" height="6"></rect>
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"></path>
+          </svg>
+          <span>AI PC Hardware Advisor</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary navigation">
+          <a
+            class="nav-pill {% if request.endpoint == 'main.index' %}is-active{% endif %}"
+            href="{{ url_for('main.index') }}"
+          >
+            Advisor Chat
+          </a>
+          <a
+            class="nav-pill {% if request.endpoint == 'main.builds_page' %}is-active{% endif %}"
+            href="{{ url_for('main.builds_page') }}"
+          >
+            Saved Builds
+            <span class="nav-count tabular-nums" id="nav-saved-count">{{ saved_builds_count | default(0) }}</span>
+          </a>
+        </nav>
+
+        <div class="header-actions">
+          {% block header_actions %}{% endblock %}
+          <button
+            type="button"
+            class="btn btn-outline-secondary btn-sm pressable d-inline-flex align-items-center gap-1"
+            data-bs-toggle="modal"
+            data-bs-target="#preferencesModal"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span class="d-none d-sm-inline">Preferences</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    {% if ai_mode == 'mock' %}
+    <div class="mode-banner" role="note">
+      <div class="mode-banner-inner">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="M12 16v-4"></path>
+          <path d="M12 8h.01"></path>
+        </svg>
+        <span>
+          Running in <strong>Offline Demo Mode</strong>. Add <code>GEMINI_API_KEY</code> in <code>.env</code> to enable live Gemini responses with Google Search Grounding.
+        </span>
+      </div>
+    </div>
+    {% endif %}
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show py-2 px-3 mb-2" role="alert">
+              {{ message }}
+              <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Dismiss"></button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <div id="sr-status" class="visually-hidden" role="status" aria-live="polite"></div>
+
+    {% block content %}{% endblock %}
+
+    {% if preferences_form is defined %}
+    <div class="modal fade" id="preferencesModal" tabindex="-1" aria-labelledby="preferencesModalLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content surface-modal">
+          <form method="post" action="{{ url_for('main.update_preferences') }}">
+            {{ preferences_form.hidden_tag() }}
+            <input type="hidden" name="next" value="{{ 'builds' if request.endpoint == 'main.builds_page' else 'index' }}" />
+            {% if active_session is defined %}
+              <input type="hidden" name="session_id" value="{{ active_session.id }}" />
+            {% endif %}
+            <div class="modal-header">
+              <h2 class="modal-title h5 mb-0" id="preferencesModalLabel">Advisor Preferences</h2>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <div class="mb-3">
+                {{ preferences_form.currency.label(class="form-label fw-medium") }}
+                {{ preferences_form.currency(class="form-select") }}
+              </div>
+              <div class="mb-1">
+                {{ preferences_form.target_budget.label(class="form-label fw-medium") }}
+                {{ preferences_form.target_budget(class="form-control", placeholder="e.g. 1400") }}
+                <div class="form-text">Optional default budget passed to the advisor on each request.</div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary pressable" data-bs-dismiss="modal">Cancel</button>
+              {{ preferences_form.submit(class="btn btn-primary pressable") }}
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="toast-container position-fixed bottom-0 end-0 p-3" id="app-toast-container"></div>
+
+    <script
+      src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+      crossorigin="anonymous"
+    ></script>
+    <script src="{{ url_for('static', filename='js/markdown.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  </body>
+</html>
