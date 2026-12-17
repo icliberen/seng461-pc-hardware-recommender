@@ -93,27 +93,31 @@ def evaluate_build_compatibility(build: dict[str, Any]) -> dict[str, Any]:
     missing = [cat for cat in CORE_BUILD_CATEGORIES if cat not in present_categories]
     if missing:
         status = _raise_status(status, "warning")
-        notes.append(f"Missing core components: {', '.join(missing)}.")
+        missing_note = f"Missing core components: {', '.join(missing)}."
+        if not any(missing_note in existing for existing in notes):
+            notes.append(missing_note)
 
     psu_wattage = extract_psu_wattage(parts)
     if psu_wattage is not None and estimated_wattage > 0:
         recommended_min = int(estimated_wattage * 1.2)
         if psu_wattage < estimated_wattage:
             status = _raise_status(status, "incompatible")
-            notes.append(
+            psu_note = (
                 f"PSU wattage ({psu_wattage}W) is below estimated system load ({estimated_wattage}W)."
             )
         elif psu_wattage < recommended_min:
             status = _raise_status(status, "warning")
-            notes.append(
+            psu_note = (
                 f"PSU headroom is tight: {psu_wattage}W for ~{estimated_wattage}W load "
                 f"(recommend at least {recommended_min}W for 20% headroom)."
             )
         else:
             headroom = psu_wattage - estimated_wattage
-            notes.append(
+            psu_note = (
                 f"{psu_wattage}W PSU provides {headroom}W headroom over ~{estimated_wattage}W load."
             )
+        if not any(psu_note in existing for existing in notes):
+            notes.append(psu_note)
 
     if status == "unknown" and parts:
         status = "compatible"

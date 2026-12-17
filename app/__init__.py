@@ -7,7 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from app.blueprints import api_bp, main_bp
 from app.config import CONFIG_MAP
-from app.extensions import db
+from app.extensions import csrf, db, mail
 
 
 def create_app(
@@ -30,8 +30,11 @@ def create_app(
     os.makedirs(app.instance_path, exist_ok=True)
 
     db.init_app(app)
+    csrf.init_app(app)
+    mail.init_app(app)
     from app import models  # noqa: F401 - register models with SQLAlchemy metadata
 
+    csrf.exempt(api_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(api_bp)
     _register_api_error_handlers(app)
