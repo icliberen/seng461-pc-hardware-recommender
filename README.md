@@ -188,7 +188,7 @@ Developed across 6 incremental feature branches using Conventional Commits and P
 
 | Phase | Owner | Branch | Scope |
 |---|---|---|---|
-| 1 | **Tunay**) | `feat/project-foundation` | App Factory, configs, `.env.example`, base Blueprints, `/health` |
+| 1 | **Tunay**  | `feat/project-foundation` | App Factory, configs, `.env.example`, base Blueprints, `/health` |
 | 2 | **Beren**  | `feat/database-models` | SQLAlchemy models (`ChatSession`, `ChatMessage`, `SavedBuild`, `BuildPart`), `init-db` |
 | 3 | **Tunay**  | `feat/gemini-grounded-ai` | `google-genai` Search Grounding, `<build_json>` parser, compatibility validator, mock |
 | 4 | **Memduh** | `feat/restful-api` | `/api/v1/` sessions, chat, builds endpoints, validation, rate limiting |
