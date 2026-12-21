@@ -60,6 +60,15 @@ def _check_chat_rate_limit():
     buckets = current_app.extensions.setdefault("chat_rate_buckets", {})
     key = request.remote_addr or "local"
     now = time.monotonic()
+
+    stale_keys = [
+        bucket_key
+        for bucket_key, timestamps in buckets.items()
+        if not any(now - ts < 60.0 for ts in timestamps)
+    ]
+    for bucket_key in stale_keys:
+        del buckets[bucket_key]
+
     recent = [ts for ts in buckets.get(key, []) if now - ts < 60.0]
 
     if len(recent) >= limit:
@@ -148,10 +157,15 @@ def _merge_preferences(raw_preferences: Any) -> tuple[dict[str, Any] | None, Any
 
     if "target_budget" in raw_preferences and raw_preferences["target_budget"] is not None:
         raw_budget = raw_preferences["target_budget"]
-        if isinstance(raw_budget, bool) or not isinstance(raw_budget, (int, float)) or raw_budget <= 0:
+        if (
+            isinstance(raw_budget, bool)
+            or not isinstance(raw_budget, (int, float))
+            or not math.isfinite(raw_budget)
+            or raw_budget <= 0
+        ):
             return None, _json_error(
                 "Bad Request",
-                "'preferences.target_budget' must be a positive number.",
+                "'preferences.target_budget' must be a positive finite number.",
                 400,
             )
         merged["target_budget"] = round(float(raw_budget), 2)
@@ -364,7 +378,8 @@ def create_build():
 
     draft = linked_session.current_build if linked_session else None
     raw_parts = payload.get("parts")
-    if raw_parts is None:
+    has_explicit_parts = raw_parts is not None
+    if not has_explicit_parts:
         if not draft or not draft.get("parts"):
             return _json_error(
                 "Bad Request",
@@ -377,7 +392,7 @@ def create_build():
     if parts_error:
         return _json_error("Bad Request", parts_error, 400)
 
-    source_meta = draft or {}
+    source_meta = {} if has_explicit_parts else (draft or {})
     currency, currency_error = _parse_currency(
         payload.get("currency") or source_meta.get("currency") or "USD"
     )
@@ -385,14 +400,23 @@ def create_build():
         return currency_error
 
     raw_wattage = payload.get("estimated_wattage", source_meta.get("estimated_wattage", 0))
-    if isinstance(raw_wattage, bool) or not isinstance(raw_wattage, (int, float)) or raw_wattage < 0:
-        return _json_error("Bad Request", "'estimated_wattage' must be a non-negative integer.", 400)
+    if (
+        isinstance(raw_wattage, bool)
+        or not isinstance(raw_wattage, (int, float))
+        or not math.isfinite(raw_wattage)
+        or raw_wattage < 0
+    ):
+        return _json_error(
+            "Bad Request",
+            "'estimated_wattage' must be a non-negative finite integer.",
+            400,
+        )
 
     evaluated = evaluate_build_compatibility(
         {
             "build_name": build_name,
             "currency": currency,
-            "use_case": str(payload.get("use_case") or source_meta.get("use_case") or "").strip(),
+            "use_case": str(payload.get("use_case") or source_meta.get("use_case") or "").strip()[:120],
             "estimated_wattage": int(round(raw_wattage)),
             "compatibility_status": str(
                 payload.get("compatibility_status")
