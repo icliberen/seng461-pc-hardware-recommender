@@ -16,7 +16,11 @@ from flask import (
 from app.extensions import db
 from app.forms import DeleteBuildForm, EmailBuildForm, PreferencesForm, SaveBuildForm
 from app.models import BuildPart, ChatMessage, ChatSession, SavedBuild
-from app.services import evaluate_build_compatibility, send_build_summary_email
+from app.services import (
+    EmailDeliveryError,
+    evaluate_build_compatibility,
+    send_build_summary_email,
+)
 
 main_bp = Blueprint("main", __name__)
 
@@ -90,10 +94,9 @@ def _reopen_build_in_session(saved: SavedBuild) -> ChatSession:
     if saved.session_id:
         existing = db.session.get(ChatSession, saved.session_id)
         if existing is not None:
-            if not existing.current_build:
-                existing.current_build = _saved_build_to_draft(saved)
-                existing.updated_at = datetime.now(timezone.utc)
-                db.session.commit()
+            existing.current_build = _saved_build_to_draft(saved)
+            existing.updated_at = datetime.now(timezone.utc)
+            db.session.commit()
             return existing
 
     draft = _saved_build_to_draft(saved)
@@ -213,7 +216,11 @@ def save_build_from_form():
         if _wants_json_response():
             return jsonify({"error": "Bad Request", "message": message}), 400
         flash(message, "warning")
-        return redirect(url_for("main.index", session_id=session_id or None))
+        return redirect(
+            url_for("main.index", session_id=chat_session.id)
+            if chat_session
+            else url_for("main.index")
+        )
 
     evaluated = evaluate_build_compatibility(
         {
@@ -266,7 +273,11 @@ def email_build_summary():
         if _wants_json_response():
             return jsonify({"error": "Validation Error", "message": message}), 400
         flash(message, "danger")
-        return redirect(url_for("main.index"))
+        return redirect(
+            url_for("main.builds_page")
+            if request.form.get("build_id")
+            else url_for("main.index")
+        )
 
     build_data: dict[str, Any] | None = None
     try:
@@ -294,12 +305,31 @@ def email_build_summary():
         flash(message, "warning")
         return redirect(url_for("main.builds_page" if build_id else "main.index"))
 
-    result = send_build_summary_email(form.recipient.data.strip(), build_data)
+    try:
+        result = send_build_summary_email(form.recipient.data.strip(), build_data)
+    except EmailDeliveryError as exc:
+        if _wants_json_response():
+            return jsonify({"error": "Email Delivery Error", "message": str(exc)}), 502
+        flash(str(exc), "danger")
+        if build_id:
+            return redirect(url_for("main.builds_page"))
+        return redirect(
+            url_for("main.index", session_id=session_id)
+            if session_id
+            else url_for("main.index")
+        )
+
     if _wants_json_response():
         return jsonify(result), 200
 
     flash(f"Build summary prepared for {result['recipient']} ({result['mode']} mode).", "success")
-    return redirect(url_for("main.builds_page" if build_id else "main.index", session_id=session_id or None))
+    if build_id:
+        return redirect(url_for("main.builds_page"))
+    return redirect(
+        url_for("main.index", session_id=session_id)
+        if session_id
+        else url_for("main.index")
+    )
 
 
 @main_bp.get("/builds")

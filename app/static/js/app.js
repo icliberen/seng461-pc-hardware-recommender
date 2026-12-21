@@ -66,6 +66,23 @@
     instance.show();
   }
 
+  async function parseJsonResponse(response, fallbackMessage) {
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (_err) {
+      data = null;
+    }
+    if (!response.ok) {
+      const msg = (data && data.message) || fallbackMessage || "Request failed.";
+      throw new Error(msg);
+    }
+    if (data === null) {
+      throw new Error(fallbackMessage || "Unexpected non-JSON response.");
+    }
+    return data;
+  }
+
   function formatMoney(currency, amount) {
     const code = String(currency || "USD").toUpperCase();
     const numeric = Number(amount || 0).toFixed(2);
@@ -103,10 +120,7 @@
           headers: { "X-Requested-With": "fetch" },
           body: new FormData(emailForm),
         });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.message || "Unable to send build summary.");
-        }
+        const data = await parseJsonResponse(response, "Unable to send build summary.");
 
         if (previewBox && data.preview) {
           previewBox.textContent =
@@ -190,7 +204,6 @@
     const buildNameEl = document.getElementById("build-name");
     const buildUseCaseEl = document.getElementById("build-use-case");
     const buildCompatBadge = document.getElementById("build-compat-badge");
-    const buildCompatText = document.getElementById("build-compat-text");
     const buildWattageBadge = document.getElementById("build-wattage-badge");
     const buildEmptyState = document.getElementById("build-empty-state");
     const buildPopulatedState = document.getElementById("build-populated-state");
@@ -201,13 +214,18 @@
     const saveBuildForm = document.getElementById("save-build-form");
     const saveNameInput = document.getElementById("save-build-name-input");
     const saveErrorEl = document.getElementById("save-build-error");
+    const saveSubmitBtn = document.getElementById("save-build-submit-btn");
     const emailForm = document.getElementById("email-build-form");
+    const prefsModal = document.getElementById("preferencesModal");
+    const quickPromptBtns = document.querySelectorAll(".quick-prompt-btn");
 
     let isBusy = false;
+    let isDeleting = false;
 
     function syncHiddenSessionFields() {
       const sid = String(activeSession.id);
-      [saveBuildForm, emailForm].forEach(function (form) {
+      const prefsForm = prefsModal ? prefsModal.querySelector("form") : null;
+      [saveBuildForm, emailForm, prefsForm].forEach(function (form) {
         if (!form) {
           return;
         }
@@ -216,6 +234,16 @@
           field.value = sid;
         }
       });
+    }
+
+    function syncUrlSessionId(sessionId) {
+      if (!window.history || !window.history.replaceState) {
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete("build_id");
+      url.searchParams.set("session_id", String(sessionId));
+      window.history.replaceState({}, "", url.toString());
     }
 
     function renderSessionOptions() {
@@ -318,7 +346,8 @@
         buildUseCaseEl.textContent =
           "Ask the advisor for a full PC build to populate parts and pricing.";
         buildCompatBadge.className = "status-badge status-unknown";
-        buildCompatBadge.innerHTML = STATUS_META.unknown.svg + "<span>Awaiting Build</span>";
+        buildCompatBadge.innerHTML =
+          STATUS_META.unknown.svg + '<span id="build-compat-text">Awaiting Build</span>';
         buildWattageBadge.textContent = "0W est.";
         buildEmptyState.classList.remove("d-none");
         buildPopulatedState.classList.add("d-none");
@@ -334,7 +363,8 @@
       buildNameEl.textContent = build.build_name || "Recommended PC Build";
       buildUseCaseEl.textContent = build.use_case || "Custom Hardware Build";
       buildCompatBadge.className = "status-badge " + meta.cls;
-      buildCompatBadge.innerHTML = meta.svg + "<span>" + meta.label + "</span>";
+      buildCompatBadge.innerHTML =
+        meta.svg + '<span id="build-compat-text">' + meta.label + "</span>";
       buildWattageBadge.textContent = String(build.estimated_wattage || 0) + "W est.";
 
       const currency = build.currency || "USD";
@@ -392,6 +422,18 @@
       if (chatInput) {
         chatInput.disabled = busy;
       }
+      if (sessionSelect) {
+        sessionSelect.disabled = busy;
+      }
+      if (newChatBtn) {
+        newChatBtn.disabled = busy;
+      }
+      if (deleteChatBtn) {
+        deleteChatBtn.disabled = busy;
+      }
+      quickPromptBtns.forEach(function (btn) {
+        btn.disabled = busy;
+      });
       if (typingIndicator) {
         typingIndicator.classList.toggle("d-none", !busy);
       }
@@ -403,14 +445,18 @@
         return;
       }
 
+      const requestSessionId = activeSession.id;
       const emptyNode = document.getElementById("chat-empty-state");
       if (emptyNode) {
         emptyNode.remove();
       }
 
-      chatStream.appendChild(
-        createMessageElement({ role: "user", content: trimmed, grounding_sources: [] })
-      );
+      const userBubble = createMessageElement({
+        role: "user",
+        content: trimmed,
+        grounding_sources: [],
+      });
+      chatStream.appendChild(userBubble);
       chatStream.scrollTop = chatStream.scrollHeight;
       if (chatInput) {
         chatInput.value = "";
@@ -421,39 +467,49 @@
       announce("Searching hardware prices and preparing response.");
 
       try {
-        const response = await fetch("/api/v1/sessions/" + activeSession.id + "/chat", {
+        const response = await fetch("/api/v1/sessions/" + requestSessionId + "/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: trimmed, preferences: preferences }),
         });
-        const data = await response.json();
-        if (!response.ok) {
-          throw new Error(data.message || "Advisor request failed.");
-        }
-
-        activeSession = {
-          ...data.session,
-          messages: (activeSession.messages || []).concat([
-            data.user_message,
-            data.assistant_message,
-          ]),
-        };
+        const data = await parseJsonResponse(response, "Advisor request failed.");
 
         sessions = sessions.map(function (item) {
-          return item.id === activeSession.id ? data.session : item;
+          return item.id === requestSessionId ? data.session : item;
         });
-        renderSessionOptions();
-        chatStream.appendChild(createMessageElement(data.assistant_message));
-        chatStream.scrollTop = chatStream.scrollHeight;
 
-        if (data.build_updated || data.current_build) {
-          if (saveNameInput && data.build_updated && data.current_build) {
-            saveNameInput.value = data.current_build.build_name || "";
+        if (activeSession.id === requestSessionId) {
+          activeSession = {
+            ...data.session,
+            messages: (activeSession.messages || []).concat([
+              data.user_message,
+              data.assistant_message,
+            ]),
+          };
+          renderSessionOptions();
+          chatStream.appendChild(createMessageElement(data.assistant_message));
+          chatStream.scrollTop = chatStream.scrollHeight;
+
+          if (data.build_updated || data.current_build) {
+            if (saveNameInput && data.build_updated && data.current_build) {
+              saveNameInput.value = data.current_build.build_name || "";
+            }
+            renderBuildPanel(data.current_build);
           }
-          renderBuildPanel(data.current_build);
         }
         announce("Advisor response received.");
       } catch (err) {
+        if (activeSession.id === requestSessionId) {
+          userBubble.remove();
+          if ((activeSession.messages || []).length === 0 && !document.getElementById("chat-empty-state")) {
+            chatStream.appendChild(createEmptyChatNode());
+          }
+          if (chatInput) {
+            chatInput.value = trimmed;
+            chatInput.style.height = "auto";
+            chatInput.style.height = Math.min(chatInput.scrollHeight, 160) + "px";
+          }
+        }
         showToast(err.message || "Could not reach advisor.", "danger");
         announce("Error: " + (err.message || "Request failed."));
       } finally {
@@ -466,12 +522,10 @@
 
     async function switchSession(sessionId) {
       const response = await fetch("/api/v1/sessions/" + sessionId);
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.message || "Unable to load session.");
-      }
+      const data = await parseJsonResponse(response, "Unable to load session.");
       activeSession = data.session;
       syncHiddenSessionFields();
+      syncUrlSessionId(activeSession.id);
       if (saveNameInput) {
         saveNameInput.value = activeSession.current_build
           ? activeSession.current_build.build_name || ""
@@ -510,8 +564,16 @@
       });
     }
 
-    document.querySelectorAll(".quick-prompt-btn").forEach(function (btn) {
+    quickPromptBtns.forEach(function (btn) {
       btn.addEventListener("click", function () {
+        const drawerEl = document.getElementById("buildDrawer");
+        const drawer =
+          drawerEl && window.bootstrap
+            ? window.bootstrap.Offcanvas.getInstance(drawerEl)
+            : null;
+        if (drawer) {
+          drawer.hide();
+        }
         sendPrompt(btn.getAttribute("data-prompt"));
       });
     });
@@ -532,14 +594,12 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({}),
           });
-          const data = await response.json();
-          if (!response.ok) {
-            throw new Error(data.message || "Could not create chat.");
-          }
+          const data = await parseJsonResponse(response, "Could not create chat.");
           sessions.unshift(data.session);
           activeSession = { ...data.session, messages: [] };
           renderSessionOptions();
           syncHiddenSessionFields();
+          syncUrlSessionId(activeSession.id);
           if (saveNameInput) {
             saveNameInput.value = "";
           }
@@ -554,6 +614,11 @@
 
     if (deleteChatBtn) {
       deleteChatBtn.addEventListener("click", async function () {
+        if (isDeleting || isBusy) {
+          return;
+        }
+        isDeleting = true;
+        deleteChatBtn.disabled = true;
         try {
           const removedId = activeSession.id;
           const response = await fetch("/api/v1/sessions/" + removedId, {
@@ -571,7 +636,10 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({}),
             });
-            const created = await createResp.json();
+            const created = await parseJsonResponse(
+              createResp,
+              "Could not create a replacement chat session."
+            );
             sessions = [created.session];
           }
           renderSessionOptions();
@@ -579,6 +647,9 @@
           showToast("Chat session deleted.", "secondary");
         } catch (err) {
           showToast(err.message, "danger");
+        } finally {
+          isDeleting = false;
+          deleteChatBtn.disabled = isBusy;
         }
       });
     }
@@ -590,16 +661,16 @@
           saveErrorEl.classList.add("d-none");
           saveErrorEl.textContent = "";
         }
+        if (saveSubmitBtn) {
+          saveSubmitBtn.disabled = true;
+        }
         try {
           const response = await fetch(saveBuildForm.action, {
             method: "POST",
             headers: { "X-Requested-With": "fetch" },
             body: new FormData(saveBuildForm),
           });
-          const data = await response.json();
-          if (!response.ok) {
-            throw new Error(data.message || "Could not save build.");
-          }
+          const data = await parseJsonResponse(response, "Could not save build.");
           const badge = document.getElementById("nav-saved-count");
           if (badge && typeof data.saved_builds_count === "number") {
             badge.textContent = String(data.saved_builds_count);
@@ -615,6 +686,10 @@
           if (saveErrorEl) {
             saveErrorEl.textContent = err.message;
             saveErrorEl.classList.remove("d-none");
+          }
+        } finally {
+          if (saveSubmitBtn) {
+            saveSubmitBtn.disabled = false;
           }
         }
       });

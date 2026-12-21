@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: flask --app run init-db && gunicorn "app:create_app('production')"
+    startCommand: flask --app run init-db && gunicorn --bind 0.0.0.0:${PORT:-5000} "app:create_app('production')"
     healthCheckPath: /health
     envVars:
       - key: FLASK_ENV

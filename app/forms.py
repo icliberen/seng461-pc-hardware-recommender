@@ -1,14 +1,26 @@
 from flask_wtf import FlaskForm
 from wtforms import HiddenField, IntegerField, SelectField, StringField, SubmitField
-from wtforms.fields.choices import SelectChoice
 from wtforms.validators import DataRequired, Length, NumberRange, Optional, Regexp
 
-CURRENCY_CHOICES: list[SelectChoice] = [
-    SelectChoice("USD", "USD ($)"),
-    SelectChoice("EUR", "EUR (€)"),
-    SelectChoice("GBP", "GBP (£)"),
-    SelectChoice("TRY", "TRY (₺)"),
+try:
+    from wtforms.fields.choices import SelectChoice
+except ImportError:
+    def _choice(value: str, label: str) -> tuple[str, str]:
+        return (value, label)
+else:
+    _choice = SelectChoice
+
+CURRENCY_CHOICES = [
+    _choice("USD", "USD ($)"),
+    _choice("EUR", "EUR (€)"),
+    _choice("GBP", "GBP (£)"),
+    _choice("TRY", "TRY (₺)"),
 ]
+
+
+def _strip_text(value: str | None) -> str | None:
+    """Trim leading and trailing whitespace from string form inputs."""
+    return value.strip() if isinstance(value, str) else value
 
 
 class SaveBuildForm(FlaskForm):
@@ -16,6 +28,7 @@ class SaveBuildForm(FlaskForm):
 
     name = StringField(
         "Build Name",
+        filters=[_strip_text],
         validators=[DataRequired(message="Please name your build."), Length(min=1, max=160)],
     )
     session_id = HiddenField("Session ID")
@@ -41,6 +54,7 @@ class EmailBuildForm(FlaskForm):
 
     recipient = StringField(
         "Recipient Email",
+        filters=[_strip_text],
         validators=[
             DataRequired(message="Please enter a recipient email address."),
             Length(max=254),

@@ -1,3 +1,4 @@
+import smtplib
 from collections.abc import Mapping
 from typing import Any
 
@@ -5,6 +6,15 @@ from flask import current_app
 from flask_mail import Message
 
 from app.extensions import mail
+
+
+class EmailDeliveryError(RuntimeError):
+    """Raised when SMTP email delivery fails."""
+
+
+def _sanitize_header(value: Any) -> str:
+    """Strip CR/LF characters from email header fields."""
+    return str(value or "").replace("\r", " ").replace("\n", " ").strip()
 
 
 def format_build_summary_text(build: Mapping[str, Any]) -> str:
@@ -42,7 +52,10 @@ def format_build_summary_text(build: Mapping[str, Any]) -> str:
 
 def send_build_summary_email(recipient: str, build: Mapping[str, Any]) -> dict[str, Any]:
     """Send a build summary via SMTP or log a safe console preview when unconfigured."""
-    build_name = build.get("name") or build.get("build_name") or "Recommended PC Build"
+    safe_recipient = _sanitize_header(recipient)
+    build_name = _sanitize_header(
+        build.get("name") or build.get("build_name") or "Recommended PC Build"
+    )
     body = format_build_summary_text(build)
 
     mail_server = str(current_app.config.get("MAIL_SERVER") or "").strip()
@@ -51,21 +64,24 @@ def send_build_summary_email(recipient: str, build: Mapping[str, Any]) -> dict[s
     if mail_server and not suppress:
         msg = Message(
             subject=f"PC Build Summary: {build_name}",
-            recipients=[recipient],
+            recipients=[safe_recipient],
             body=body,
         )
-        mail.send(msg)
+        try:
+            mail.send(msg)
+        except (smtplib.SMTPException, OSError) as exc:
+            raise EmailDeliveryError(f"Failed to send email: {exc}") from exc
         return {
             "delivered": True,
             "mode": "smtp",
-            "recipient": recipient,
+            "recipient": safe_recipient,
             "preview": body,
         }
 
-    current_app.logger.info("Console Email Fallback to %s:\n%s", recipient, body)
+    current_app.logger.info("Console Email Fallback to %s:\n%s", safe_recipient, body)
     return {
         "delivered": True,
         "mode": "console",
-        "recipient": recipient,
+        "recipient": safe_recipient,
         "preview": body,
     }

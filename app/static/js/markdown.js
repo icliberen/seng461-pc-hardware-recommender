@@ -19,22 +19,37 @@
   }
 
   function formatInline(escapedText) {
-    let out = escapedText.replace(/`([^`]+)`/g, "<code>$1</code>");
-    out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_m, label, url) {
-      const safe = sanitizeUrl(url);
-      if (!safe) {
-        return label;
-      }
-      return (
-        '<a href="' +
-        safe +
-        '" target="_blank" rel="noopener noreferrer">' +
-        label +
-        "</a>"
-      );
+    const placeholders = [];
+    function stash(html) {
+      const token = "\u0000" + placeholders.length + "\u0000";
+      placeholders.push(html);
+      return token;
+    }
+
+    let out = escapedText.replace(/`([^`]+)`/g, function (_m, code) {
+      return stash("<code>" + code + "</code>");
     });
+    out = out.replace(
+      /\[([^\]]+)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)\)/g,
+      function (_m, label, url) {
+        const safe = sanitizeUrl(url);
+        if (!safe) {
+          return label;
+        }
+        return stash(
+          '<a href="' +
+            safe +
+            '" target="_blank" rel="noopener noreferrer">' +
+            label +
+            "</a>"
+        );
+      }
+    );
     out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    out = out.replace(/\*([^\s*](?:[^*]*[^\s*])?)\*/g, "<em>$1</em>");
+    out = out.replace(/\u0000(\d+)\u0000/g, function (_m, idx) {
+      return placeholders[Number(idx)];
+    });
     return out;
   }
 
@@ -84,10 +99,16 @@
         continue;
       }
 
-      const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+      if (/^(?:---+|\*\*\*+|___+)$/.test(trimmed)) {
+        closeLists();
+        html.push("<hr>");
+        continue;
+      }
+
+      const headingMatch = trimmed.match(/^(#{1,6})\s+(.*)$/);
       if (headingMatch) {
         closeLists();
-        const level = Math.min(4, headingMatch[1].length + 1);
+        const level = Math.min(6, headingMatch[1].length + 1);
         html.push("<h" + level + ">" + formatInline(headingMatch[2]) + "</h" + level + ">");
         continue;
       }
