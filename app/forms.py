@@ -2,11 +2,19 @@ from flask_wtf import FlaskForm
 from wtforms import HiddenField, IntegerField, SelectField, StringField, SubmitField
 from wtforms.validators import DataRequired, Length, NumberRange, Optional, Regexp
 
-CURRENCY_CHOICES: list[tuple[str, str]] = [
-    ("USD", "USD ($)"),
-    ("EUR", "EUR (€)"),
-    ("GBP", "GBP (£)"),
-    ("TRY", "TRY (₺)"),
+try:
+    from wtforms.fields.choices import SelectChoice
+except ImportError:
+    def _choice(value: str, label: str) -> tuple[str, str]:
+        return (value, label)
+else:
+    _choice = SelectChoice
+
+CURRENCY_CHOICES = [
+    _choice("USD", "USD ($)"),
+    _choice("EUR", "EUR (€)"),
+    _choice("GBP", "GBP (£)"),
+    _choice("TRY", "TRY (₺)"),
 ]
 
 
