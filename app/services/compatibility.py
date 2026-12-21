@@ -1,3 +1,4 @@
+import math
 import re
 from typing import Any
 
@@ -56,15 +57,47 @@ def normalize_category(raw_category: Any) -> str:
     return _CATEGORY_ALIASES.get(cleaned.lower(), cleaned)
 
 
+def _to_non_negative_float(value: Any) -> float:
+    """Safely coerce a numeric value into a finite non-negative float."""
+    if isinstance(value, bool) or value is None:
+        return 0.0
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(numeric):
+        return 0.0
+    return max(0.0, numeric)
+
+
+def _to_non_negative_int(value: Any) -> int:
+    """Safely coerce a numeric value or string like '450W' into a non-negative int."""
+    if isinstance(value, bool) or value is None:
+        return 0
+    if isinstance(value, (int, float)):
+        return max(0, int(round(value))) if math.isfinite(value) else 0
+    if isinstance(value, str):
+        match = re.search(r"-?\d+(?:\.\d+)?", value)
+        if match:
+            try:
+                numeric = float(match.group(0))
+            except ValueError:
+                return 0
+            return max(0, int(round(numeric))) if math.isfinite(numeric) else 0
+    return 0
+
+
 def extract_psu_wattage(parts: list[dict[str, Any]]) -> int | None:
-    """Extract PSU wattage rating in watts from the PSU part name or specs."""
+    """Extract PSU wattage rating in watts from the PSU part name, falling back to specs."""
     for part in parts:
         if normalize_category(part.get("category")) != "PSU":
             continue
-        combined = f"{part.get('name', '')} {part.get('specs', '')}"
-        match = _WATTAGE_PATTERN.search(combined)
-        if match:
-            return int(match.group(1))
+        name_matches = [int(m) for m in _WATTAGE_PATTERN.findall(str(part.get("name") or ""))]
+        if name_matches:
+            return max(name_matches)
+        spec_matches = [int(m) for m in _WATTAGE_PATTERN.findall(str(part.get("specs") or ""))]
+        if spec_matches:
+            return max(spec_matches)
     return None
 
 
@@ -78,8 +111,8 @@ def _raise_status(current: str, candidate: str) -> str:
 def evaluate_build_compatibility(build: dict[str, Any]) -> dict[str, Any]:
     """Verify total price, core part presence, and PSU wattage headroom server-side."""
     parts = list(build.get("parts") or [])
-    total_price = round(sum(float(part.get("price", 0.0) or 0.0) for part in parts), 2)
-    estimated_wattage = max(0, int(build.get("estimated_wattage", 0) or 0))
+    total_price = round(sum(_to_non_negative_float(part.get("price")) for part in parts), 2)
+    estimated_wattage = _to_non_negative_int(build.get("estimated_wattage"))
 
     raw_status = str(build.get("compatibility_status") or "unknown").strip().lower()
     status = raw_status if raw_status in _STATUS_RANK else "unknown"
@@ -89,17 +122,18 @@ def evaluate_build_compatibility(build: dict[str, Any]) -> dict[str, Any]:
     if existing_note:
         notes.append(existing_note)
 
-    present_categories = {normalize_category(part.get("category")) for part in parts}
-    missing = [cat for cat in CORE_BUILD_CATEGORIES if cat not in present_categories]
-    if missing:
-        status = _raise_status(status, "warning")
-        missing_note = f"Missing core components: {', '.join(missing)}."
-        if not any(missing_note in existing for existing in notes):
-            notes.append(missing_note)
+    if parts:
+        present_categories = {normalize_category(part.get("category")) for part in parts}
+        missing = [cat for cat in CORE_BUILD_CATEGORIES if cat not in present_categories]
+        if missing:
+            status = _raise_status(status, "warning")
+            missing_note = f"Missing core components: {', '.join(missing)}."
+            if not any(missing_note in existing for existing in notes):
+                notes.append(missing_note)
 
     psu_wattage = extract_psu_wattage(parts)
     if psu_wattage is not None and estimated_wattage > 0:
-        recommended_min = int(estimated_wattage * 1.2)
+        recommended_min = math.ceil(estimated_wattage * 1.2)
         if psu_wattage < estimated_wattage:
             status = _raise_status(status, "incompatible")
             psu_note = (
