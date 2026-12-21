@@ -188,9 +188,9 @@ Developed across 6 incremental feature branches using Conventional Commits and P
 
 | Phase | Owner | Branch | Scope |
 |---|---|---|---|
-| 1 | **Tunay** (Member 1) | `feat/project-foundation` | App Factory, configs, `.env.example`, base Blueprints, `/health` |
-| 2 | **Beren** (Member 2) | `feat/database-models` | SQLAlchemy models (`ChatSession`, `ChatMessage`, `SavedBuild`, `BuildPart`), `init-db` |
-| 3 | **Tunay** (Member 1) | `feat/gemini-grounded-ai` | `google-genai` Search Grounding, `<build_json>` parser, compatibility validator, mock |
-| 4 | **Memduh** (Member 3) | `feat/restful-api` | `/api/v1/` sessions, chat, builds endpoints, validation, rate limiting |
-| 5 | **Beren** (Member 2) | `feat/chat-build-ui` | Chat-first split workspace, Live Build Panel, `/builds`, WTForms/CSRF, Flask-Mail |
-| 6 | **Memduh** (Member 3) | `docs/readme-and-deployment` | `README.md`, `Procfile`, `render.yaml`, final quality audit |
+| 1 | **Tunay**) | `feat/project-foundation` | App Factory, configs, `.env.example`, base Blueprints, `/health` |
+| 2 | **Beren**  | `feat/database-models` | SQLAlchemy models (`ChatSession`, `ChatMessage`, `SavedBuild`, `BuildPart`), `init-db` |
+| 3 | **Tunay**  | `feat/gemini-grounded-ai` | `google-genai` Search Grounding, `<build_json>` parser, compatibility validator, mock |
+| 4 | **Memduh** | `feat/restful-api` | `/api/v1/` sessions, chat, builds endpoints, validation, rate limiting |
+| 5 | **Beren**  | `feat/chat-build-ui` | Chat-first split workspace, Live Build Panel, `/builds`, WTForms/CSRF, Flask-Mail |
+| 6 | **Memduh** | `docs/readme-and-deployment` | `README.md`, `Procfile`, `render.yaml`, final quality audit |
