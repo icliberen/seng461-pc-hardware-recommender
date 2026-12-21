@@ -26,7 +26,7 @@ def _dump_json(value: Any) -> str | None:
     """Serialize a Python value to JSON text, or return None when unset."""
     if value is None:
         return None
-    return json.dumps(value)
+    return json.dumps(value, allow_nan=False)
 
 
 class ChatSession(db.Model):
@@ -154,7 +154,7 @@ class SavedBuild(db.Model):
 
     def recalculate_total(self) -> float:
         """Recompute and store total_price from all child parts."""
-        self.total_price = round(sum(part.price for part in self.parts), 2)
+        self.total_price = round(sum(float(part.price or 0.0) for part in self.parts), 2)
         return self.total_price
 
     def to_dict(self, include_parts: bool = True) -> dict[str, Any]:
